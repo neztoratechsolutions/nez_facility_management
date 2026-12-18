@@ -1,12 +1,14 @@
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.database import Base, engine
-from app.models import user, vendor  # noqa: F401  (creates the tables)
-from app.routers import auth, profile
-from app.routers import vendor as vendor_router
+from app.models import user, vendor_details, vendor_image  
+from app.routers import auth, profile, vendor, vendor_images
 
 Base.metadata.create_all(bind=engine)
 
@@ -19,6 +21,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Uploaded images: http://localhost:8000/uploads/vendor_images/<file>
+os.makedirs("uploads", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
 
 
 # Send validation errors as a simple message
@@ -36,5 +42,6 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 app.include_router(auth.router)
 app.include_router(profile.router)
-app.include_router(vendor_router.router)
+app.include_router(vendor.router)
+app.include_router(vendor_images.router)
 

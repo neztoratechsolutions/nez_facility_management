@@ -5,4 +5,5 @@ pydantic[email]
 python-jose
 bcrypt
 python-dotenv
+python-multipart
 psycopg[binary]
