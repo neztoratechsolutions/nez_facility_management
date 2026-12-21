@@ -27,8 +27,9 @@ class User(Base):
 
     is_active = Column(Boolean, default=True)
 
-    # forgot password reset link
-    reset_token = Column(String(255), nullable=True)
-    reset_token_expiry = Column(DateTime, nullable=True)
+    # forgot password OTP
+    reset_otp = Column(String(255), nullable=True)
+    reset_otp_expiry = Column(DateTime, nullable=True)
+    reset_otp_attempts = Column(Integer, default=0)
 
     created_at = Column(DateTime, default=datetime.utcnow)

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.database import Base, engine
 from app.models import user, vendor_details, vendor_image  
-from app.routers import auth, profile, vendor, vendor_images
+from app.routers import auth, profile, vendor, vendor_images, services
 
 Base.metadata.create_all(bind=engine)
 
@@ -44,4 +44,5 @@ app.include_router(auth.router)
 app.include_router(profile.router)
 app.include_router(vendor.router)
 app.include_router(vendor_images.router)
+app.include_router(services.router)
 

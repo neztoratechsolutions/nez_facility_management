@@ -25,16 +25,16 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 SMTP_EMAIL = os.getenv("SMTP_EMAIL")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD")
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "change-this-secret-key")
-# The page/screen that the email link opens. The Flutter team gives this URL (deep link).
-RESET_PASSWORD_URL = os.getenv("RESET_PASSWORD_URL", "eventnezt://reset-password")
 
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24 * 7
-RESET_LINK_EXPIRY_MINUTES = 30
+OTP_EXPIRY_MINUTES = 10
+MAX_OTP_ATTEMPTS = 5
+OTP_RESEND_SECONDS = 60
 
 
 # ==========================================================
-# SCHEMAS 
+# SCHEMAS  (same fields as the Flutter screens)
 # ==========================================================
 
 # Register page: Account Type, Your Name, Phone Number, Email, Password
@@ -57,9 +57,16 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
-# Reset Password screen in the app (opens from the email link)
+# OTP screen: Email + 6 digit OTP
+class VerifyOtpRequest(BaseModel):
+    email: EmailStr
+    otp: str
+
+
+# New Password screen: Email + OTP + New Password
 class ResetPasswordRequest(BaseModel):
-    token: str
+    email: EmailStr
+    otp: str
     new_password: str
 
 
@@ -109,21 +116,21 @@ def user_response(user: User):
     }
 
 
-def send_reset_link_email(email: str, name: str, link: str):
+def send_otp_email(email: str, name: str, otp: str):
 
     if not SMTP_EMAIL or not SMTP_PASSWORD:
         raise HTTPException(status_code=500, detail="Email SMTP configuration is missing")
 
     message = EmailMessage()
-    message["Subject"] = "EventNezt - Reset Your Password"
+    message["Subject"] = "EventNezt - Password Reset OTP"
     message["From"] = SMTP_EMAIL
     message["To"] = email
 
     message.set_content(
         f"Hello {name},\n\n"
-        f"Click the link below to reset your EventNezt password:\n\n"
-        f"{link}\n\n"
-        f"This link expires in {RESET_LINK_EXPIRY_MINUTES} minutes.\n\n"
+        f"Your EventNezt password reset OTP is: {otp}\n\n"
+        f"This OTP expires in {OTP_EXPIRY_MINUTES} minutes.\n"
+        f"Do not share this OTP with anyone.\n\n"
         f"If you did not request this, please ignore this email."
     )
 
@@ -135,7 +142,31 @@ def send_reset_link_email(email: str, name: str, link: str):
 
     except Exception as e:
         print("Email send error:", e)
-        raise HTTPException(status_code=502, detail="Unable to send email. Please try again.")
+        raise HTTPException(status_code=502, detail="Unable to send OTP email. Please try again.")
+
+
+def check_otp(user: User, otp: str, db: Session):
+    """Checks the OTP. Raises an error if it is wrong / expired / too many attempts."""
+
+    if not user or not user.reset_otp:
+        raise HTTPException(status_code=400, detail="Invalid OTP. Please request a new OTP.")
+
+    if datetime.utcnow() > user.reset_otp_expiry:
+        user.reset_otp = None
+        user.reset_otp_expiry = None
+        db.commit()
+        raise HTTPException(status_code=400, detail="OTP expired. Please request a new OTP.")
+
+    if (user.reset_otp_attempts or 0) >= MAX_OTP_ATTEMPTS:
+        user.reset_otp = None
+        user.reset_otp_expiry = None
+        db.commit()
+        raise HTTPException(status_code=429, detail="Too many wrong attempts. Please request a new OTP.")
+
+    if not secrets.compare_digest(hash_value(otp.strip()), user.reset_otp):
+        user.reset_otp_attempts = (user.reset_otp_attempts or 0) + 1
+        db.commit()
+        raise HTTPException(status_code=400, detail="Invalid OTP")
 
 
 # ==========================================================
@@ -230,7 +261,7 @@ def login_user(request: LoginRequest, db: Session = Depends(get_db)):
 
 
 # ==========================================================
-# FORGOT PASSWORD  (Forgot Password page -> "Send Reset Link")
+# FORGOT PASSWORD - SEND OTP  (Forgot Password page -> "Send OTP")
 # ==========================================================
 
 @router.post("/forgot-password", status_code=200)
@@ -241,63 +272,73 @@ def forgot_password(request: ForgotPasswordRequest, db: Session = Depends(get_db
     user = db.query(User).filter(func.lower(User.email) == email).first()
 
     if user:
-        token = secrets.token_urlsafe(32)
-        link = f"{RESET_PASSWORD_URL}?token={token}"
+        # Do not allow sending OTP again and again within 60 seconds
+        if user.reset_otp and user.reset_otp_expiry:
+            sent_at = user.reset_otp_expiry - timedelta(minutes=OTP_EXPIRY_MINUTES)
+            seconds_passed = (datetime.utcnow() - sent_at).total_seconds()
 
-        send_reset_link_email(user.email, user.name, link)
+            if seconds_passed < OTP_RESEND_SECONDS:
+                wait = int(OTP_RESEND_SECONDS - seconds_passed) + 1
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"Please wait {wait} seconds before requesting a new OTP"
+                )
 
-        # Save only the hash of the token
-        user.reset_token = hash_value(token)
-        user.reset_token_expiry = datetime.utcnow() + timedelta(minutes=RESET_LINK_EXPIRY_MINUTES)
+        otp = f"{secrets.randbelow(1000000):06d}"
+
+        send_otp_email(user.email, user.name, otp)
+
+        # Save only the hash of the OTP
+        user.reset_otp = hash_value(otp)
+        user.reset_otp_expiry = datetime.utcnow() + timedelta(minutes=OTP_EXPIRY_MINUTES)
+        user.reset_otp_attempts = 0
         db.commit()
 
     # Same message for all emails, so no one can check which emails are registered
     return {
-        "message": "If this email is registered, a password reset link has been sent."
+        "message": "If this email is registered, an OTP has been sent.",
+        "expires_in_minutes": OTP_EXPIRY_MINUTES
     }
 
 
 # ==========================================================
-# VERIFY RESET TOKEN  (app calls this when the reset link opens)
+# VERIFY OTP  (OTP screen -> "Verify")
 # ==========================================================
 
-@router.get("/verify-reset-token", status_code=200)
-def verify_reset_token(token: str, db: Session = Depends(get_db)):
+@router.post("/verify-otp", status_code=200)
+def verify_otp(request: VerifyOtpRequest, db: Session = Depends(get_db)):
 
-    user = db.query(User).filter(User.reset_token == hash_value(token)).first()
+    email = normalize_email(str(request.email))
 
-    if not user or datetime.utcnow() > user.reset_token_expiry:
-        raise HTTPException(
-            status_code=400,
-            detail="This reset link is invalid or expired. Please request a new one."
-        )
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    check_otp(user, request.otp, db)
 
     return {
-        "message": "Reset link is valid",
+        "message": "OTP verified successfully",
         "email": user.email
     }
 
 
 # ==========================================================
-# RESET PASSWORD  (app Reset Password screen -> "Reset Password")
+# RESET PASSWORD  (New Password screen -> "Reset Password")
 # ==========================================================
 
 @router.post("/reset-password", status_code=200)
 def reset_password(request: ResetPasswordRequest, db: Session = Depends(get_db)):
 
-    user = db.query(User).filter(User.reset_token == hash_value(request.token)).first()
+    email = normalize_email(str(request.email))
 
-    if not user or datetime.utcnow() > user.reset_token_expiry:
-        raise HTTPException(
-            status_code=400,
-            detail="This reset link is invalid or expired. Please request a new one."
-        )
+    user = db.query(User).filter(func.lower(User.email) == email).first()
+
+    check_otp(user, request.otp, db)
 
     check_password(request.new_password)
 
     user.password = get_password_hash(request.new_password)
-    user.reset_token = None
-    user.reset_token_expiry = None
+    user.reset_otp = None
+    user.reset_otp_expiry = None
+    user.reset_otp_attempts = 0
     db.commit()
 
     return {
