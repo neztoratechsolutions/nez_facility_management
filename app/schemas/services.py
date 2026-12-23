@@ -57,13 +57,24 @@ class VendorCard(BaseModel):
     service_areas: str | None = None
     business_address: str | None = None
     description: str | None = None
-    starting_price: str | None = None
-    cover_image: str | None = None     # first image url
-    total_images: int
+    profile_image: str | None = None
+    starting_price: str | None = None  # lowest package price
+    cover_image: str | None = None     # first package image
 
 
 class VendorListResponse(BaseModel):
     category: str
+    page: int
+    limit: int
+    total: int
+    total_pages: int
+    vendors: list[VendorCard]
+
+
+# ---------- GET /services/search ----------
+
+class SearchResponse(BaseModel):
+    query: str
     page: int
     limit: int
     total: int
@@ -80,11 +91,6 @@ class VendorContact(BaseModel):
     email: str
 
 
-class VendorImageItem(BaseModel):
-    id: int
-    image_url: str
-
-
 class VendorDetailResponse(BaseModel):
     id: int
     category: str
@@ -92,7 +98,7 @@ class VendorDetailResponse(BaseModel):
     business_address: str | None = None
     service_areas: str | None = None
     description: str | None = None
-    starting_price: str | None = None
+    profile_image: str | None = None
+    starting_price: str | None = None  # lowest package price
     contact: VendorContact
-    details: dict[str, Any] | None = None    # category form fields
-    images: list[VendorImageItem]
+    items: list[dict[str, Any]]      # packages / products (category fields included)

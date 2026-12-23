@@ -111,8 +111,14 @@ def user_response(user: User):
         "name": user.name,
         "phone": user.phone,
         "email": user.email,
-        "account_type": user.account_type,
-        "service_category": user.service_category
+        "account_type": user.account_type,          # "customer" / "service_provider"
+        "service_category": user.service_category,  # vendor: app opens this dashboard
+        "business_name": user.business_name,
+        "whatsapp_number": user.whatsapp_number,
+        "business_address": user.business_address,
+        "service_areas": user.service_areas,
+        "description": user.description,
+        "profile_image": user.profile_image
     }
 
 

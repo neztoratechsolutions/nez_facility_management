@@ -6,46 +6,16 @@ from sqlalchemy import func, or_
 
 from app.database import get_db
 from app.models.user import User
-from app.models.vendor_image import VendorImage
-from app.models.vendor_details import CATEGORY_MODELS
+from app.models.vendor_items import CATEGORY_ITEM_MODELS
 from app.schemas.services import (
     CATEGORY_SLUGS,
     CategoryListResponse,
     VendorListResponse,
     VendorDetailResponse,
+    SearchResponse,
 )
 
 router = APIRouter(prefix="/services", tags=["Services (Customer)"])
-
-
-# Which form field to show as "starting price" in the vendor card.
-# First field that has a value is used.
-PRICE_FIELDS = {
-    "Event Hall": ["packages"],
-    "Decoration": ["mandapam_package_price", "flower_price", "plate_price"],
-    "Wedding Dress": ["selling_price", "rental_price"],
-    "Photography": ["package_price"],
-    "Tourism": ["package_price", "honeymoon_price_per_couple", "domestic_price"],
-    "DJ & Music": ["package_price"],
-    "Priest": ["service_price"],
-    "Bridal Makeup": ["package_price"],
-    "Catering": ["charges_per_plate"],
-    "Mehendi": ["packages"],
-    "Accommodation": ["rooms"],
-    "Chef": ["price_per_person", "pricing_per_person_range"],
-    "Rental Jewells": ["rental_price"],
-    "Transports": ["package_price"],
-    "Service Provider": ["starting_price"],
-    "Card Printing": ["pricing"],
-    "Event Management": ["pricing_details"],
-    "Boutiuqe": ["starting_price"],
-    "Hotels & Rooms": ["price_per_night"],
-    "Wholesale": ["selling_price", "wholesale_pricing"],
-    "Return Gift": ["products"],
-    "Food": ["veg_package_price", "nonveg_package_price", "snacks_price"],
-}
-
-HIDDEN_DETAIL_FIELDS = ["id", "user_id", "created_at", "updated_at"]
 
 
 # ==========================================================
@@ -53,41 +23,71 @@ HIDDEN_DETAIL_FIELDS = ["id", "user_id", "created_at", "updated_at"]
 # ==========================================================
 
 def get_category_from_slug(slug: str) -> str:
-    category = CATEGORY_SLUGS.get(slug.strip().lower())
-    if not category:
-        raise HTTPException(status_code=404, detail="Category not found")
-    return category
+    value = slug.strip().lower()
+
+    # 1. slug: "card-printing"
+    category = CATEGORY_SLUGS.get(value)
+    if category:
+        return category
+
+    # 2. category name: "Card Printing", "card printing"
+    for name in CATEGORY_SLUGS.values():
+        if name.lower() == value:
+            return name
+
+    raise HTTPException(status_code=404, detail="Category not found")
 
 
-def get_starting_price(category: str, details_row):
-    if not details_row:
-        return None
+def format_price(value: float) -> str:
+    # 45000.0 -> "45000", 99.5 -> "99.5"
+    return str(int(value)) if float(value).is_integer() else str(value)
 
-    for field in PRICE_FIELDS.get(category, []):
-        value = getattr(details_row, field, None)
 
-        # JSON list like packages / rooms / products -> take the first price
-        if isinstance(value, list):
-            for item in value:
-                if isinstance(item, dict):
-                    price = item.get("price") or item.get("price_per_piece")
-                    if price:
-                        return str(price)
+def get_min_item_prices(vendors: list, db: Session) -> dict:
+    """Lowest available package / product price of each vendor (one query per category)."""
+    result = {}
+    categories = {vendor.service_category for vendor in vendors}
+    for category in categories:
+        model = CATEGORY_ITEM_MODELS.get(category)
+        ids = [vendor.id for vendor in vendors if vendor.service_category == category]
+        if not model or not ids:
             continue
+        rows = (
+            db.query(model.vendor_id, func.min(model.price))
+            .filter(model.vendor_id.in_(ids), model.is_available.is_(True))
+            .group_by(model.vendor_id)
+            .all()
+        )
+        for vendor_id, price in rows:
+            result[vendor_id] = price
+    return result
 
-        if value:
-            return str(value)
 
-    return None
+def get_cover_images(vendors: list, db: Session) -> dict:
+    """First package image of each vendor (shown on the vendor card)."""
+    result = {}
+    for category in {vendor.service_category for vendor in vendors}:
+        model = CATEGORY_ITEM_MODELS.get(category)
+        ids = [vendor.id for vendor in vendors if vendor.service_category == category]
+        if not model or not ids:
+            continue
+        rows = (
+            db.query(model.vendor_id, model.image_url)
+            .filter(model.vendor_id.in_(ids), model.is_available.is_(True), model.image_url.isnot(None))
+            .order_by(model.id)
+            .all()
+        )
+        for vendor_id, image_url in rows:
+            if image_url and vendor_id not in result:
+                result[vendor_id] = image_url
+    return result
 
 
-def details_to_dict(row):
-    if not row:
-        return None
+def item_to_dict(item):
     return {
-        column.name: getattr(row, column.name)
-        for column in row.__table__.columns
-        if column.name not in HIDDEN_DETAIL_FIELDS
+        column.name: getattr(item, column.name)
+        for column in item.__table__.columns
+        if column.name not in ["vendor_id", "created_at", "updated_at"]
     }
 
 
@@ -96,6 +96,39 @@ def active_vendors_query(db: Session):
         User.account_type == "service_provider",
         User.is_active.is_(True)
     )
+
+
+def build_vendor_cards(vendors: list, db: Session) -> list:
+    """Vendor card data (business name, area, starting price, cover image).
+    Used by category list, search, wishlist and cart."""
+
+    vendor_ids = [vendor.id for vendor in vendors]
+    if not vendor_ids:
+        return []
+
+    # Lowest package price + first package image of each vendor
+    min_prices = get_min_item_prices(vendors, db)
+    cover_images = get_cover_images(vendors, db)
+
+    cards = []
+    for vendor in vendors:
+        # Starting price = lowest available package price
+        starting_price = format_price(min_prices[vendor.id]) if vendor.id in min_prices else None
+
+        cards.append({
+            "id": vendor.id,
+            "business_name": vendor.business_name,
+            "owner_name": vendor.name,
+            "category": vendor.service_category,
+            "service_areas": vendor.service_areas,
+            "business_address": vendor.business_address,
+            "description": vendor.description,
+            "profile_image": vendor.profile_image,
+            "starting_price": starting_price,
+            "cover_image": cover_images.get(vendor.id, vendor.profile_image)
+        })
+
+    return cards
 
 
 # ==========================================================
@@ -124,6 +157,60 @@ def get_categories(db: Session = Depends(get_db)):
     return {
         "total": len(categories),
         "categories": categories
+    }
+
+
+# ==========================================================
+# SEARCH ALL CATEGORIES  (Search page)
+# Eg: /services/search?q=hall&city=nagercoil
+# ==========================================================
+
+@router.get("/search", status_code=200, response_model=SearchResponse)
+def search_vendors(
+    q: str = Query(..., min_length=1),
+    city: str | None = None,
+    page: int = Query(1, ge=1),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db)
+):
+    text = f"%{q.strip()}%"
+
+    query = active_vendors_query(db).filter(
+        or_(
+            User.business_name.ilike(text),
+            User.name.ilike(text),
+            User.service_category.ilike(text),
+            User.description.ilike(text),
+            User.service_areas.ilike(text)
+        )
+    )
+
+    if city and city.strip():
+        city_text = f"%{city.strip()}%"
+        query = query.filter(
+            or_(
+                User.service_areas.ilike(city_text),
+                User.business_address.ilike(city_text)
+            )
+        )
+
+    total = query.count()
+
+    vendors = (
+        query
+        .order_by(User.id.desc())
+        .offset((page - 1) * limit)
+        .limit(limit)
+        .all()
+    )
+
+    return {
+        "query": q.strip(),
+        "page": page,
+        "limit": limit,
+        "total": total,
+        "total_pages": math.ceil(total / limit) if total else 0,
+        "vendors": build_vendor_cards(vendors, db)
     }
 
 
@@ -175,43 +262,7 @@ def get_vendors_by_category(
         .all()
     )
 
-    vendor_ids = [vendor.id for vendor in vendors]
-
-    # Category form details of these vendors (one query)
-    model = CATEGORY_MODELS.get(category)
-    details_map = {}
-    if model and vendor_ids:
-        rows = db.query(model).filter(model.user_id.in_(vendor_ids)).all()
-        details_map = {row.user_id: row for row in rows}
-
-    # Images of these vendors (one query)
-    images_map = {}
-    if vendor_ids:
-        images = (
-            db.query(VendorImage)
-            .filter(VendorImage.user_id.in_(vendor_ids))
-            .order_by(VendorImage.id)
-            .all()
-        )
-        for image in images:
-            images_map.setdefault(image.user_id, []).append(image)
-
-    result = []
-    for vendor in vendors:
-        vendor_images = images_map.get(vendor.id, [])
-
-        result.append({
-            "id": vendor.id,
-            "business_name": vendor.business_name,
-            "owner_name": vendor.name,
-            "category": vendor.service_category,
-            "service_areas": vendor.service_areas,
-            "business_address": vendor.business_address,
-            "description": vendor.description,
-            "starting_price": get_starting_price(category, details_map.get(vendor.id)),
-            "cover_image": vendor_images[0].image_url if vendor_images else None,
-            "total_images": len(vendor_images)
-        })
+    result = build_vendor_cards(vendors, db)
 
     return {
         "category": category,
@@ -235,17 +286,18 @@ def get_vendor_details(vendor_id: int, db: Session = Depends(get_db)):
     if not vendor:
         raise HTTPException(status_code=404, detail="Vendor not found")
 
-    model = CATEGORY_MODELS.get(vendor.service_category)
-    details_row = None
-    if model:
-        details_row = db.query(model).filter(model.user_id == vendor.id).first()
+    # Packages / products customers can add to cart (available only)
+    items = []
+    item_model = CATEGORY_ITEM_MODELS.get(vendor.service_category)
+    if item_model:
+        items = (
+            db.query(item_model)
+            .filter(item_model.vendor_id == vendor.id, item_model.is_available.is_(True))
+            .order_by(item_model.price)
+            .all()
+        )
 
-    images = (
-        db.query(VendorImage)
-        .filter(VendorImage.user_id == vendor.id)
-        .order_by(VendorImage.id)
-        .all()
-    )
+    starting_price = format_price(items[0].price) if items else None
 
     return {
         "id": vendor.id,
@@ -254,13 +306,13 @@ def get_vendor_details(vendor_id: int, db: Session = Depends(get_db)):
         "business_address": vendor.business_address,
         "service_areas": vendor.service_areas,
         "description": vendor.description,
-        "starting_price": get_starting_price(vendor.service_category, details_row),
+        "profile_image": vendor.profile_image,
+        "starting_price": starting_price,
         "contact": {
             "owner_name": vendor.name,
             "phone": vendor.phone,
             "whatsapp_number": vendor.whatsapp_number,
             "email": vendor.email
         },
-        "details": details_to_dict(details_row),
-        "images": [{"id": image.id, "image_url": image.image_url} for image in images]
+        "items": [item_to_dict(item) for item in items]
     }

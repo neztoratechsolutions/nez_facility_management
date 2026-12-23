@@ -25,6 +25,13 @@ class User(Base):
     service_areas = Column(Text, nullable=True)
     description = Column(Text, nullable=True)
 
+    # Customer address & photo (Profile page)
+    area = Column(String(150), nullable=True)
+    address_line = Column(Text, nullable=True)
+    city = Column(String(100), nullable=True)
+    pincode = Column(String(10), nullable=True)
+    profile_image = Column(String(500), nullable=True)   # Eg: /uploads/profile_images/abc.jpg
+
     is_active = Column(Boolean, default=True)
 
     # forgot password OTP
