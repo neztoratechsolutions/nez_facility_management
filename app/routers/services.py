@@ -7,8 +7,10 @@ from sqlalchemy import func, or_
 from app.database import get_db
 from app.models.user import User
 from app.models.vendor_items import CATEGORY_ITEM_MODELS
+from app.utils.booking_helpers import get_rating, get_ratings
+from app.models.category import Category
+from app.utils.categories import get_category_id, get_category_name
 from app.schemas.services import (
-    CATEGORY_SLUGS,
     CategoryListResponse,
     VendorListResponse,
     VendorDetailResponse,
@@ -21,22 +23,6 @@ router = APIRouter(prefix="/services", tags=["Services (Customer)"])
 # ==========================================================
 # HELPERS
 # ==========================================================
-
-def get_category_from_slug(slug: str) -> str:
-    value = slug.strip().lower()
-
-    # 1. slug: "card-printing"
-    category = CATEGORY_SLUGS.get(value)
-    if category:
-        return category
-
-    # 2. category name: "Card Printing", "card printing"
-    for name in CATEGORY_SLUGS.values():
-        if name.lower() == value:
-            return name
-
-    raise HTTPException(status_code=404, detail="Category not found")
-
 
 def format_price(value: float) -> str:
     # 45000.0 -> "45000", 99.5 -> "99.5"
@@ -109,6 +95,7 @@ def build_vendor_cards(vendors: list, db: Session) -> list:
     # Lowest package price + first package image of each vendor
     min_prices = get_min_item_prices(vendors, db)
     cover_images = get_cover_images(vendors, db)
+    ratings = get_ratings(vendor_ids, db)
 
     cards = []
     for vendor in vendors:
@@ -119,13 +106,16 @@ def build_vendor_cards(vendors: list, db: Session) -> list:
             "id": vendor.id,
             "business_name": vendor.business_name,
             "owner_name": vendor.name,
+            "category_id": get_category_id(vendor.service_category),
             "category": vendor.service_category,
             "service_areas": vendor.service_areas,
             "business_address": vendor.business_address,
             "description": vendor.description,
             "profile_image": vendor.profile_image,
             "starting_price": starting_price,
-            "cover_image": cover_images.get(vendor.id, vendor.profile_image)
+            "cover_image": cover_images.get(vendor.id, vendor.profile_image),
+            "rating": ratings.get(vendor.id, (0.0, 0))[0],
+            "review_count": ratings.get(vendor.id, (0.0, 0))[1]
         })
 
     return cards
@@ -145,13 +135,15 @@ def get_categories(db: Session = Depends(get_db)):
         .all()
     )
 
+    rows = db.query(Category).filter(Category.is_active.is_(True)).order_by(Category.id).all()
+
     categories = [
         {
-            "category": category,
-            "slug": slug,
-            "total_vendors": counts.get(category, 0)
+            "id": row.id,
+            "category": row.name,
+            "total_vendors": counts.get(row.name, 0)
         }
-        for slug, category in CATEGORY_SLUGS.items()
+        for row in rows
     ]
 
     return {
@@ -162,13 +154,14 @@ def get_categories(db: Session = Depends(get_db)):
 
 # ==========================================================
 # SEARCH ALL CATEGORIES  (Search page)
-# Eg: /services/search?q=hall&city=nagercoil
+# Eg: /services/search?q=hall&city=nagercoil&category_id=1
 # ==========================================================
 
 @router.get("/search", status_code=200, response_model=SearchResponse)
 def search_vendors(
     q: str = Query(..., min_length=1),
     city: str | None = None,
+    category_id: int | None = None,
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db)
@@ -184,6 +177,9 @@ def search_vendors(
             User.service_areas.ilike(text)
         )
     )
+
+    if category_id:
+        query = query.filter(User.service_category == get_category_name(category_id, db))
 
     if city and city.strip():
         city_text = f"%{city.strip()}%"
@@ -216,19 +212,19 @@ def search_vendors(
 
 # ==========================================================
 # GET VENDORS OF ONE CATEGORY  (Category "All" page)
-# Eg: /services/event-hall?search=royal&city=chennai&page=1&limit=20
+# Eg: /services/category/1?search=royal&city=chennai&page=1&limit=20
 # ==========================================================
 
-@router.get("/{slug}", status_code=200, response_model=VendorListResponse)
+@router.get("/category/{category_id}", status_code=200, response_model=VendorListResponse)
 def get_vendors_by_category(
-    slug: str,
+    category_id: int,
     search: str | None = None,
     city: str | None = None,
     page: int = Query(1, ge=1),
     limit: int = Query(20, ge=1, le=50),
     db: Session = Depends(get_db)
 ):
-    category = get_category_from_slug(slug)
+    category = get_category_name(category_id, db)
 
     query = active_vendors_query(db).filter(User.service_category == category)
 
@@ -265,6 +261,7 @@ def get_vendors_by_category(
     result = build_vendor_cards(vendors, db)
 
     return {
+        "category_id": category_id,
         "category": category,
         "page": page,
         "limit": limit,
@@ -298,9 +295,11 @@ def get_vendor_details(vendor_id: int, db: Session = Depends(get_db)):
         )
 
     starting_price = format_price(items[0].price) if items else None
+    rating, review_count = get_rating(vendor.id, db)
 
     return {
         "id": vendor.id,
+        "category_id": get_category_id(vendor.service_category),
         "category": vendor.service_category,
         "business_name": vendor.business_name,
         "business_address": vendor.business_address,
@@ -308,6 +307,8 @@ def get_vendor_details(vendor_id: int, db: Session = Depends(get_db)):
         "description": vendor.description,
         "profile_image": vendor.profile_image,
         "starting_price": starting_price,
+        "rating": rating,
+        "review_count": review_count,
         "contact": {
             "owner_name": vendor.name,
             "phone": vendor.phone,

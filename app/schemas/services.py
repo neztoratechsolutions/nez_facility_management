@@ -7,38 +7,11 @@ from pydantic import BaseModel
 # CUSTOMER SIDE: SERVICES / VENDOR LISTING SCHEMAS
 # ==========================================================
 
-# URL name -> category name (same as the app)
-CATEGORY_SLUGS = {
-    "event-hall": "Event Hall",
-    "decoration": "Decoration",
-    "wedding-dress": "Wedding Dress",
-    "photography": "Photography",
-    "tourism": "Tourism",
-    "dj-music": "DJ & Music",
-    "priest": "Priest",
-    "bridal-makeup": "Bridal Makeup",
-    "catering": "Catering",
-    "mehendi": "Mehendi",
-    "accommodation": "Accommodation",
-    "chef": "Chef",
-    "rental-jewells": "Rental Jewells",
-    "transports": "Transports",
-    "household-service": "Service Provider",
-    "card-printing": "Card Printing",
-    "event-management": "Event Management",
-    "boutique": "Boutiuqe",
-    "hotels-rooms": "Hotels & Rooms",
-    "wholesale": "Wholesale",
-    "return-gift": "Return Gift",
-    "food": "Food",
-}
-
-
 # ---------- GET /services/categories ----------
 
 class CategoryItem(BaseModel):
+    id: int                    # use in /services/category/{category_id}
     category: str              # Eg: "Event Hall"
-    slug: str                  # Eg: "event-hall"  (use in /services/{slug})
     total_vendors: int
 
 
@@ -47,12 +20,13 @@ class CategoryListResponse(BaseModel):
     categories: list[CategoryItem]
 
 
-# ---------- GET /services/{slug} ----------
+# ---------- GET /services/category/{category_id} ----------
 
 class VendorCard(BaseModel):
     id: int                    # vendor id (use in /services/vendor/{id})
     business_name: str | None = None
     owner_name: str
+    category_id: int | None = None
     category: str
     service_areas: str | None = None
     business_address: str | None = None
@@ -60,9 +34,12 @@ class VendorCard(BaseModel):
     profile_image: str | None = None
     starting_price: str | None = None  # lowest package price
     cover_image: str | None = None     # first package image
+    rating: float = 0.0                # average review rating
+    review_count: int = 0
 
 
 class VendorListResponse(BaseModel):
+    category_id: int
     category: str
     page: int
     limit: int
@@ -93,6 +70,7 @@ class VendorContact(BaseModel):
 
 class VendorDetailResponse(BaseModel):
     id: int
+    category_id: int | None = None
     category: str
     business_name: str | None = None
     business_address: str | None = None
@@ -100,5 +78,7 @@ class VendorDetailResponse(BaseModel):
     description: str | None = None
     profile_image: str | None = None
     starting_price: str | None = None  # lowest package price
+    rating: float = 0.0
+    review_count: int = 0
     contact: VendorContact
     items: list[dict[str, Any]]      # packages / products (category fields included)

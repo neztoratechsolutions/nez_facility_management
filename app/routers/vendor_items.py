@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import or_
 
 from app.database import get_db
+from app.utils.categories import get_category_id
 from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.cart import Cart
@@ -88,7 +89,10 @@ from app.schemas.vendor_items import (
     FoodItemUpdateRequest,
 )
 
-router = APIRouter(prefix="/vendor/items", tags=["Service Provider Items (Packages / Products)"])
+router = APIRouter(prefix="/vendor/items")
+
+ITEMS_TAG = "Service Provider Items (Packages / Products)"
+EVENT_HALL_TAG = "Event Hall"
 
 MAX_IMAGE_SIZE_MB = 5
 ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp"]
@@ -211,12 +215,13 @@ def update_item(model, category: str, item_id: int, request, user: User, db: Ses
 # ITEM FIELDS OF MY CATEGORY  (to build the Add Item form)
 # ==========================================================
 
-@router.get("/fields", status_code=200, response_model=ItemFieldsResponse)
+@router.get("/fields", status_code=200, response_model=ItemFieldsResponse, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 def get_item_fields(current_user: User = Depends(get_current_user)):
     get_my_model(current_user)
     info = ITEM_FIELDS[current_user.service_category]
 
     return {
+        "category_id": get_category_id(current_user.service_category),
         "category": current_user.service_category,
         "item_label_singular": info["singular"],
         "item_label_plural": info["plural"],
@@ -229,7 +234,7 @@ def get_item_fields(current_user: User = Depends(get_current_user)):
 # GET MY ITEMS  (Products tab, ?search= & ?available=true/false)
 # ==========================================================
 
-@router.get("", status_code=200, response_model=ItemListResponse)
+@router.get("", status_code=200, response_model=ItemListResponse, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 def get_my_items(
     search: str | None = None,
     available: bool | None = None,
@@ -250,6 +255,7 @@ def get_my_items(
     items = query.order_by(model.id.desc()).all()
 
     return {
+        "category_id": get_category_id(current_user.service_category),
         "category": current_user.service_category,
         "item_label": ITEM_LABELS[current_user.service_category][1],
         "total": len(items),
@@ -261,7 +267,7 @@ def get_my_items(
 # GET ONE ITEM
 # ==========================================================
 
-@router.get("/{item_id:int}", status_code=200)
+@router.get("/{item_id:int}", status_code=200, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 def get_item(
     item_id: int,
     current_user: User = Depends(get_current_user),
@@ -275,7 +281,7 @@ def get_item(
 # AVAILABLE ON / OFF  (switch in the item card)
 # ==========================================================
 
-@router.put("/{item_id:int}/availability", status_code=200, response_model=ItemActionResponse)
+@router.put("/{item_id:int}/availability", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 def change_availability(
     item_id: int,
     request: ItemAvailabilityRequest,
@@ -297,7 +303,7 @@ def change_availability(
 # UPLOAD / CHANGE ITEM IMAGE  ("Upload Image" button)
 # ==========================================================
 
-@router.post("/{item_id:int}/image", status_code=200, response_model=ItemActionResponse)
+@router.post("/{item_id:int}/image", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 async def upload_item_image(
     item_id: int,
     file: UploadFile = File(...),
@@ -333,7 +339,7 @@ async def upload_item_image(
 # DELETE ITEM  (also removes it from customers' carts)
 # ==========================================================
 
-@router.delete("/{item_id:int}", status_code=200, response_model=MessageResponse)
+@router.delete("/{item_id:int}", status_code=200, response_model=MessageResponse, tags=[ITEMS_TAG, EVENT_HALL_TAG])
 def delete_item(
     item_id: int,
     current_user: User = Depends(get_current_user),
@@ -362,7 +368,7 @@ def delete_item(
 
 # ---------- Event Hall: Event Halls ----------
 
-@router.post("/event-hall", status_code=201, response_model=ItemActionResponse)
+@router.post("/event-hall", status_code=201, response_model=ItemActionResponse, tags=[EVENT_HALL_TAG])
 def create_event_hall_item(
     request: EventHallItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -371,7 +377,7 @@ def create_event_hall_item(
     return create_item(EventHallItem, "Event Hall", request, current_user, db)
 
 
-@router.put("/event-hall/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/event-hall/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[EVENT_HALL_TAG])
 def update_event_hall_item(
     item_id: int,
     request: EventHallItemUpdateRequest,
@@ -383,7 +389,7 @@ def update_event_hall_item(
 
 # ---------- Decoration: Decoration Packages ----------
 
-@router.post("/decoration", status_code=201, response_model=ItemActionResponse)
+@router.post("/decoration", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_decoration_item(
     request: DecorationItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -392,7 +398,7 @@ def create_decoration_item(
     return create_item(DecorationItem, "Decoration", request, current_user, db)
 
 
-@router.put("/decoration/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/decoration/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_decoration_item(
     item_id: int,
     request: DecorationItemUpdateRequest,
@@ -404,7 +410,7 @@ def update_decoration_item(
 
 # ---------- Wedding Dress: Dresses & Bridal Wear ----------
 
-@router.post("/wedding-dress", status_code=201, response_model=ItemActionResponse)
+@router.post("/wedding-dress", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_wedding_dress_item(
     request: WeddingDressItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -413,7 +419,7 @@ def create_wedding_dress_item(
     return create_item(WeddingDressItem, "Wedding Dress", request, current_user, db)
 
 
-@router.put("/wedding-dress/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/wedding-dress/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_wedding_dress_item(
     item_id: int,
     request: WeddingDressItemUpdateRequest,
@@ -425,7 +431,7 @@ def update_wedding_dress_item(
 
 # ---------- Photography: Photo & Video Packages ----------
 
-@router.post("/photography", status_code=201, response_model=ItemActionResponse)
+@router.post("/photography", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_photography_item(
     request: PhotographyItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -434,7 +440,7 @@ def create_photography_item(
     return create_item(PhotographyItem, "Photography", request, current_user, db)
 
 
-@router.put("/photography/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/photography/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_photography_item(
     item_id: int,
     request: PhotographyItemUpdateRequest,
@@ -446,7 +452,7 @@ def update_photography_item(
 
 # ---------- Tourism: Tour & Travel Packages ----------
 
-@router.post("/tourism", status_code=201, response_model=ItemActionResponse)
+@router.post("/tourism", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_tourism_item(
     request: TourismItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -455,7 +461,7 @@ def create_tourism_item(
     return create_item(TourismItem, "Tourism", request, current_user, db)
 
 
-@router.put("/tourism/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/tourism/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_tourism_item(
     item_id: int,
     request: TourismItemUpdateRequest,
@@ -467,7 +473,7 @@ def update_tourism_item(
 
 # ---------- DJ & Music: DJ & Sound Packages ----------
 
-@router.post("/dj-music", status_code=201, response_model=ItemActionResponse)
+@router.post("/dj-music", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_dj_music_item(
     request: DjMusicItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -476,7 +482,7 @@ def create_dj_music_item(
     return create_item(DjMusicItem, "DJ & Music", request, current_user, db)
 
 
-@router.put("/dj-music/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/dj-music/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_dj_music_item(
     item_id: int,
     request: DjMusicItemUpdateRequest,
@@ -488,7 +494,7 @@ def update_dj_music_item(
 
 # ---------- Priest: Ritual & Pooja Services ----------
 
-@router.post("/priest", status_code=201, response_model=ItemActionResponse)
+@router.post("/priest", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_priest_item(
     request: PriestItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -497,7 +503,7 @@ def create_priest_item(
     return create_item(PriestItem, "Priest", request, current_user, db)
 
 
-@router.put("/priest/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/priest/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_priest_item(
     item_id: int,
     request: PriestItemUpdateRequest,
@@ -509,7 +515,7 @@ def update_priest_item(
 
 # ---------- Bridal Makeup: Makeup Packages ----------
 
-@router.post("/bridal-makeup", status_code=201, response_model=ItemActionResponse)
+@router.post("/bridal-makeup", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_bridal_makeup_item(
     request: BridalMakeupItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -518,7 +524,7 @@ def create_bridal_makeup_item(
     return create_item(BridalMakeupItem, "Bridal Makeup", request, current_user, db)
 
 
-@router.put("/bridal-makeup/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/bridal-makeup/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_bridal_makeup_item(
     item_id: int,
     request: BridalMakeupItemUpdateRequest,
@@ -530,7 +536,7 @@ def update_bridal_makeup_item(
 
 # ---------- Catering: Catering Menu Packages ----------
 
-@router.post("/catering", status_code=201, response_model=ItemActionResponse)
+@router.post("/catering", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_catering_item(
     request: CateringItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -539,7 +545,7 @@ def create_catering_item(
     return create_item(CateringItem, "Catering", request, current_user, db)
 
 
-@router.put("/catering/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/catering/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_catering_item(
     item_id: int,
     request: CateringItemUpdateRequest,
@@ -551,7 +557,7 @@ def update_catering_item(
 
 # ---------- Mehendi: Mehendi Designs & Packages ----------
 
-@router.post("/mehendi", status_code=201, response_model=ItemActionResponse)
+@router.post("/mehendi", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_mehendi_item(
     request: MehendiItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -560,7 +566,7 @@ def create_mehendi_item(
     return create_item(MehendiItem, "Mehendi", request, current_user, db)
 
 
-@router.put("/mehendi/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/mehendi/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_mehendi_item(
     item_id: int,
     request: MehendiItemUpdateRequest,
@@ -572,7 +578,7 @@ def update_mehendi_item(
 
 # ---------- Accommodation: Rooms & Guest Stays ----------
 
-@router.post("/accommodation", status_code=201, response_model=ItemActionResponse)
+@router.post("/accommodation", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_accommodation_item(
     request: AccommodationItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -581,7 +587,7 @@ def create_accommodation_item(
     return create_item(AccommodationItem, "Accommodation", request, current_user, db)
 
 
-@router.put("/accommodation/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/accommodation/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_accommodation_item(
     item_id: int,
     request: AccommodationItemUpdateRequest,
@@ -593,7 +599,7 @@ def update_accommodation_item(
 
 # ---------- Chef: Chef Specializations ----------
 
-@router.post("/chef", status_code=201, response_model=ItemActionResponse)
+@router.post("/chef", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_chef_item(
     request: ChefItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -602,7 +608,7 @@ def create_chef_item(
     return create_item(ChefItem, "Chef", request, current_user, db)
 
 
-@router.put("/chef/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/chef/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_chef_item(
     item_id: int,
     request: ChefItemUpdateRequest,
@@ -614,7 +620,7 @@ def update_chef_item(
 
 # ---------- Rental Jewells: Jewellery Products ----------
 
-@router.post("/rental-jewells", status_code=201, response_model=ItemActionResponse)
+@router.post("/rental-jewells", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_rental_jewells_item(
     request: RentalJewellsItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -623,7 +629,7 @@ def create_rental_jewells_item(
     return create_item(RentalJewellsItem, "Rental Jewells", request, current_user, db)
 
 
-@router.put("/rental-jewells/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/rental-jewells/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_rental_jewells_item(
     item_id: int,
     request: RentalJewellsItemUpdateRequest,
@@ -635,7 +641,7 @@ def update_rental_jewells_item(
 
 # ---------- Transports: Vehicles & Fleet ----------
 
-@router.post("/transports", status_code=201, response_model=ItemActionResponse)
+@router.post("/transports", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_transport_item(
     request: TransportItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -644,7 +650,7 @@ def create_transport_item(
     return create_item(TransportItem, "Transports", request, current_user, db)
 
 
-@router.put("/transports/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/transports/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_transport_item(
     item_id: int,
     request: TransportItemUpdateRequest,
@@ -656,7 +662,7 @@ def update_transport_item(
 
 # ---------- Service Provider: Event & Home Services ----------
 
-@router.post("/household-service", status_code=201, response_model=ItemActionResponse)
+@router.post("/household-service", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_household_service_item(
     request: HouseholdServiceItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -665,7 +671,7 @@ def create_household_service_item(
     return create_item(HouseholdServiceItem, "Service Provider", request, current_user, db)
 
 
-@router.put("/household-service/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/household-service/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_household_service_item(
     item_id: int,
     request: HouseholdServiceItemUpdateRequest,
@@ -677,7 +683,7 @@ def update_household_service_item(
 
 # ---------- Card Printing: Invitation Card Designs ----------
 
-@router.post("/card-printing", status_code=201, response_model=ItemActionResponse)
+@router.post("/card-printing", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_card_printing_item(
     request: CardPrintingItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -686,7 +692,7 @@ def create_card_printing_item(
     return create_item(CardPrintingItem, "Card Printing", request, current_user, db)
 
 
-@router.put("/card-printing/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/card-printing/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_card_printing_item(
     item_id: int,
     request: CardPrintingItemUpdateRequest,
@@ -698,7 +704,7 @@ def update_card_printing_item(
 
 # ---------- Event Management: Event Planning Packages ----------
 
-@router.post("/event-management", status_code=201, response_model=ItemActionResponse)
+@router.post("/event-management", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_event_management_item(
     request: EventManagementItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -707,7 +713,7 @@ def create_event_management_item(
     return create_item(EventManagementItem, "Event Management", request, current_user, db)
 
 
-@router.put("/event-management/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/event-management/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_event_management_item(
     item_id: int,
     request: EventManagementItemUpdateRequest,
@@ -719,7 +725,7 @@ def update_event_management_item(
 
 # ---------- Boutiuqe: Clothing Products ----------
 
-@router.post("/boutique", status_code=201, response_model=ItemActionResponse)
+@router.post("/boutique", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_boutique_item(
     request: BoutiqueItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -728,7 +734,7 @@ def create_boutique_item(
     return create_item(BoutiqueItem, "Boutiuqe", request, current_user, db)
 
 
-@router.put("/boutique/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/boutique/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_boutique_item(
     item_id: int,
     request: BoutiqueItemUpdateRequest,
@@ -740,7 +746,7 @@ def update_boutique_item(
 
 # ---------- Hotels & Rooms: Hotel Rooms & Suites ----------
 
-@router.post("/hotels-rooms", status_code=201, response_model=ItemActionResponse)
+@router.post("/hotels-rooms", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_hotel_item(
     request: HotelItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -749,7 +755,7 @@ def create_hotel_item(
     return create_item(HotelItem, "Hotels & Rooms", request, current_user, db)
 
 
-@router.put("/hotels-rooms/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/hotels-rooms/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_hotel_item(
     item_id: int,
     request: HotelItemUpdateRequest,
@@ -761,7 +767,7 @@ def update_hotel_item(
 
 # ---------- Wholesale: Wholesale Products ----------
 
-@router.post("/wholesale", status_code=201, response_model=ItemActionResponse)
+@router.post("/wholesale", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_wholesale_item(
     request: WholesaleItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -770,7 +776,7 @@ def create_wholesale_item(
     return create_item(WholesaleItem, "Wholesale", request, current_user, db)
 
 
-@router.put("/wholesale/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/wholesale/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_wholesale_item(
     item_id: int,
     request: WholesaleItemUpdateRequest,
@@ -782,7 +788,7 @@ def update_wholesale_item(
 
 # ---------- Return Gift: Return Gift Collections ----------
 
-@router.post("/return-gift", status_code=201, response_model=ItemActionResponse)
+@router.post("/return-gift", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_return_gift_item(
     request: ReturnGiftItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -791,7 +797,7 @@ def create_return_gift_item(
     return create_item(ReturnGiftItem, "Return Gift", request, current_user, db)
 
 
-@router.put("/return-gift/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/return-gift/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_return_gift_item(
     item_id: int,
     request: ReturnGiftItemUpdateRequest,
@@ -803,7 +809,7 @@ def update_return_gift_item(
 
 # ---------- Food: Food Items & Packages ----------
 
-@router.post("/food", status_code=201, response_model=ItemActionResponse)
+@router.post("/food", status_code=201, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def create_food_item(
     request: FoodItemCreateRequest,
     current_user: User = Depends(get_current_user),
@@ -812,7 +818,7 @@ def create_food_item(
     return create_item(FoodItem, "Food", request, current_user, db)
 
 
-@router.put("/food/{item_id}", status_code=200, response_model=ItemActionResponse)
+@router.put("/food/{item_id}", status_code=200, response_model=ItemActionResponse, tags=[ITEMS_TAG])
 def update_food_item(
     item_id: int,
     request: FoodItemUpdateRequest,

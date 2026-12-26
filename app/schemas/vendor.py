@@ -2,33 +2,17 @@ from pydantic import BaseModel, EmailStr
 
 
 # ==========================================================
-# SERVICE CATEGORIES  (same names as the app's Service Category dropdown)
+# SERVICE CATEGORIES  (Register page -> Service Category dropdown)
 # ==========================================================
 
-SERVICE_CATEGORIES = [
-    "Event Hall",
-    "Decoration",
-    "Wedding Dress",
-    "Photography",
-    "Tourism",
-    "DJ & Music",
-    "Priest",
-    "Bridal Makeup",
-    "Catering",
-    "Mehendi",
-    "Accommodation",
-    "Chef",
-    "Rental Jewells",
-    "Transports",
-    "Service Provider",
-    "Card Printing",
-    "Event Management",
-    "Boutiuqe",
-    "Hotels & Rooms",
-    "Wholesale",
-    "Return Gift",
-    "Food",
-]
+class CategoryItem(BaseModel):
+    id: int                                # send this id in register / other APIs
+    name: str                              # Eg: "Event Hall"
+
+
+class CategoryListResponse(BaseModel):
+    total: int
+    categories: list[CategoryItem]
 
 
 # ==========================================================
@@ -41,7 +25,7 @@ class VendorRegisterRequest(BaseModel):
     phone: str                             # Phone Number
     email: EmailStr
     password: str
-    service_category: str                  # Service Category dropdown. Eg: "Decoration"
+    category_id: int                       # Service Category dropdown id. Eg: 2 (Decoration)
     business_name: str
     whatsapp_number: str | None = None
     business_address: str | None = None
@@ -59,7 +43,8 @@ class VendorUser(BaseModel):
     phone: str
     email: str
     account_type: str                      # "service_provider"
-    service_category: str | None = None    # app opens this category's dashboard
+    category_id: int | None = None         # app opens this category's dashboard
+    service_category: str | None = None    # category name
     business_name: str | None = None
     whatsapp_number: str | None = None
     business_address: str | None = None

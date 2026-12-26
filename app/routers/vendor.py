@@ -7,8 +7,10 @@ from sqlalchemy import func
 from app.database import get_db
 from app.dependencies import get_current_user
 from app.models.user import User
+from app.models.category import Category
+from app.utils.categories import get_category_id, get_category_name
 from app.schemas.vendor import (
-    SERVICE_CATEGORIES,
+    CategoryListResponse,
     VendorRegisterRequest,
     VendorAuthResponse,
     VendorProfileResponse,
@@ -23,14 +25,6 @@ router = APIRouter(prefix="/vendor", tags=["Service Provider"])
 # ==========================================================
 # HELPERS
 # ==========================================================
-
-def get_category_name(category: str):
-    # Match "decoration", "Decoration " etc. to "Decoration"
-    for name in SERVICE_CATEGORIES:
-        if name.lower() == (category or "").strip().lower():
-            return name
-    return None
-
 
 def clean_text(value):
     if value is None:
@@ -55,6 +49,7 @@ def vendor_user_response(user: User):
         "phone": user.phone,
         "email": user.email,
         "account_type": user.account_type,
+        "category_id": get_category_id(user.service_category),
         "service_category": user.service_category,
         "business_name": user.business_name,
         "whatsapp_number": user.whatsapp_number,
@@ -74,11 +69,20 @@ def check_service_provider(user: User):
 # SERVICE CATEGORIES  (Register page -> Service Category dropdown)
 # ==========================================================
 
-@router.get("/categories", status_code=200)
-def get_service_categories():
+# Eg: /vendor/categories?search=hall
+@router.get("/categories", status_code=200, response_model=CategoryListResponse)
+def get_service_categories(search: str | None = None, db: Session = Depends(get_db)):
+
+    query = db.query(Category).filter(Category.is_active.is_(True))
+
+    if search and search.strip():
+        query = query.filter(Category.name.ilike(f"%{search.strip()}%"))
+
+    categories = query.order_by(Category.id).all()
+
     return {
-        "total": len(SERVICE_CATEGORIES),
-        "categories": SERVICE_CATEGORIES
+        "total": len(categories),
+        "categories": [{"id": c.id, "name": c.name} for c in categories]
     }
 
 
@@ -104,9 +108,8 @@ def register_vendor(request: VendorRegisterRequest, db: Session = Depends(get_db
 
     check_password(request.password)
 
-    category = get_category_name(request.service_category)
-    if not category:
-        raise HTTPException(status_code=400, detail="Please select a service category")
+    # 404 "Category not found" if the id is wrong
+    category = get_category_name(request.category_id, db)
 
     if len(business_name) < 2:
         raise HTTPException(status_code=400, detail="Please enter your business name")
@@ -160,7 +163,7 @@ def register_vendor(request: VendorRegisterRequest, db: Session = Depends(get_db
 # MY VENDOR PROFILE  (needs vendor token)
 # ==========================================================
 
-@router.get("/profile", status_code=200, response_model=VendorProfileResponse)
+@router.get("/profile", tags=["Event Hall"], status_code=200, response_model=VendorProfileResponse)
 def get_vendor_profile(current_user: User = Depends(get_current_user)):
     check_service_provider(current_user)
 
@@ -174,7 +177,7 @@ def get_vendor_profile(current_user: User = Depends(get_current_user)):
 # UPDATE MY VENDOR PROFILE  (only the fields sent are updated)
 # ==========================================================
 
-@router.put("/profile", status_code=200, response_model=VendorProfileResponse)
+@router.put("/profile", tags=["Event Hall"], status_code=200, response_model=VendorProfileResponse)
 def update_vendor_profile(
     request: VendorProfileUpdateRequest,
     current_user: User = Depends(get_current_user),

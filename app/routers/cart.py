@@ -6,7 +6,7 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.cart import Cart
 from app.models.vendor_items import CATEGORY_ITEM_MODELS
-from app.routers.services import get_category_from_slug
+from app.utils.categories import get_category_id, get_category_name
 from app.schemas.cart import CartListResponse, CartActionResponse
 
 router = APIRouter(prefix="/cart", tags=["Cart (Customer)"])
@@ -68,6 +68,7 @@ def get_my_cart(
 
         items.append({
             "cart_id": row.id,
+            "category_id": get_category_id(row.category),
             "category": row.category,
             "item_id": item.id,
             "title": item.title,
@@ -93,17 +94,17 @@ def get_my_cart(
 
 # ==========================================================
 # ADD PACKAGE / PRODUCT TO CART
-# Eg: POST /cart/decoration/3   (category slug + item id)
+# Eg: POST /cart/2/3   (category id + item id)
 # ==========================================================
 
-@router.post("/{slug}/{item_id}", status_code=201, response_model=CartActionResponse)
+@router.post("/{category_id}/{item_id}", status_code=201, response_model=CartActionResponse)
 def add_to_cart(
-    slug: str,
+    category_id: int,
     item_id: int,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    category = get_category_from_slug(slug)
+    category = get_category_name(category_id, db)
     model = CATEGORY_ITEM_MODELS[category]
 
     item = (

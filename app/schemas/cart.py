@@ -16,6 +16,7 @@ class CartVendor(BaseModel):
 
 class CartItem(BaseModel):
     cart_id: int                       # use in DELETE /cart/{cart_id}
+    category_id: int | None = None
     category: str
     item_id: int
     title: str

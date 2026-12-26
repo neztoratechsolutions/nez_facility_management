@@ -18,6 +18,7 @@ class ItemActionResponse(BaseModel):
 
 
 class ItemListResponse(BaseModel):
+    category_id: int | None = None
     category: str
     item_label: str            # Eg: "Event Halls"
     total: int
@@ -33,6 +34,7 @@ class ItemFieldInfo(BaseModel):
 
 
 class ItemFieldsResponse(BaseModel):
+    category_id: int | None = None
     category: str
     item_label_singular: str
     item_label_plural: str

@@ -6,15 +6,32 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.database import Base, engine
+from app.database import Base, engine, SessionLocal
+from app.utils.categories import seed_categories
 from app.models import user, vendor_items as vendor_items_models, wishlist, cart  # noqa: F401  (creates the tables)
+from app.models import booking, availability, review, notification  # noqa: F401
+from app.models import category, token_blacklist  # noqa: F401
 from app.routers import auth, profile, vendor, vendor_items, services
 from app.routers import wishlist as wishlist_router
 from app.routers import cart as cart_router
+from app.routers import bookings, reviews, notifications, vendor_dashboard, packages
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Marriage API")
+# Add the 22 categories to the categories table (only missing ones)
+db = SessionLocal()
+seed_categories(db)
+db.close()
+
+# Swagger section order
+tags_order = [
+    {"name": "Authentication"},
+    {"name": "Service Provider"},
+    {"name": "Event Hall", "description": "Event Hall vendor app: Dashboard, Manage (Halls), Bookings, Availability, More menu"},
+    {"name": "Service Provider Items (Packages / Products)"},
+]
+
+app = FastAPI(title="Marriage API", openapi_tags=tags_order)
 
 app.add_middleware(
     CORSMiddleware,
@@ -45,7 +62,12 @@ async def validation_error(request: Request, exc: RequestValidationError):
 app.include_router(auth.router)
 app.include_router(profile.router)
 app.include_router(vendor.router)
+app.include_router(packages.router)
 app.include_router(services.router)
 app.include_router(wishlist_router.router)
 app.include_router(cart_router.router)
 app.include_router(vendor_items.router)
+app.include_router(vendor_dashboard.router)
+app.include_router(bookings.router)
+app.include_router(reviews.router)
+app.include_router(notifications.router)

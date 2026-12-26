@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models.user import User
+from app.models.token_blacklist import TokenBlacklist
 
 load_dotenv()
 
@@ -32,6 +33,11 @@ def get_current_user(
 
     if not user_id:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+    # Token used after logout
+    logged_out = db.query(TokenBlacklist).filter(TokenBlacklist.token == token).first()
+    if logged_out:
+        raise HTTPException(status_code=401, detail="You are logged out. Please login again.")
 
     user = db.query(User).filter(User.id == int(user_id)).first()
 

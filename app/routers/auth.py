@@ -9,6 +9,7 @@ from email.message import EmailMessage
 
 from dotenv import load_dotenv
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, EmailStr
 from sqlalchemy.orm import Session
 from sqlalchemy import func
@@ -16,6 +17,9 @@ from jose import jwt
 
 from app.database import get_db
 from app.models.user import User
+from app.models.token_blacklist import TokenBlacklist
+from app.dependencies import get_current_user, security
+from app.utils.categories import get_category_id
 from app.utils.security import verify_password, get_password_hash
 
 load_dotenv()
@@ -99,6 +103,7 @@ def create_access_token(user: User) -> str:
         "email": user.email,
         "account_type": user.account_type,
         "iat": now,
+        "jti": secrets.token_hex(8),     # unique id, every login gets a new token
         "exp": now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     }
 
@@ -112,7 +117,8 @@ def user_response(user: User):
         "phone": user.phone,
         "email": user.email,
         "account_type": user.account_type,          # "customer" / "service_provider"
-        "service_category": user.service_category,  # vendor: app opens this dashboard
+        "category_id": get_category_id(user.service_category),  # vendor: app opens this dashboard
+        "service_category": user.service_category,
         "business_name": user.business_name,
         "whatsapp_number": user.whatsapp_number,
         "business_address": user.business_address,
@@ -264,6 +270,35 @@ def login_user(request: LoginRequest, db: Session = Depends(get_db)):
         "token_type": "bearer",
         "user": user_response(user)
     }
+
+
+# ==========================================================
+# LOGOUT  (customer and service provider, same API)
+# The token is saved in token_blacklist, so it cannot be used again.
+# App should also delete the saved token.
+# ==========================================================
+
+@router.post("/logout", status_code=200)
+def logout_user(
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+        expires_at = datetime.utcfromtimestamp(payload["exp"])
+    except Exception:
+        expires_at = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
+
+    # Remove old expired tokens (keeps the table small)
+    db.query(TokenBlacklist).filter(TokenBlacklist.expires_at < datetime.utcnow()).delete()
+
+    db.add(TokenBlacklist(token=token, user_id=current_user.id, expires_at=expires_at))
+    db.commit()
+
+    return {"message": "Logged out successfully"}
 
 
 # ==========================================================
