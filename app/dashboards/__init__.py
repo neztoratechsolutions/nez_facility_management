@@ -3,12 +3,20 @@
 
 from app.dashboards.event_hall import event_hall_overview
 from app.dashboards.decoration import decoration_overview
+from app.dashboards.wedding_dress import wedding_dress_overview
+from app.dashboards.photography import photography_overview
+from app.dashboards.tourism import tourism_overview
+from app.dashboards.dj_music import dj_music_overview
 from app.dashboards.general import general_overview
 
 # Category name (same as users.service_category) -> panel function
 CATEGORY_DASHBOARDS = {
     "Event Hall": event_hall_overview,
     "Decoration": decoration_overview,
+    "Wedding Dress": wedding_dress_overview,
+    "Photography": photography_overview,
+    "Tourism": tourism_overview,
+    "DJ & Music": dj_music_overview,
 }
 
 

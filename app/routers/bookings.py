@@ -12,14 +12,14 @@ from app.models.booking import (
 from app.models.availability import VendorBlockedDate
 from app.models.review import Review
 from app.models.vendor_items import CATEGORY_ITEM_MODELS
-from app.utils.categories import get_category_name
+from app.utils.categories import get_category_id, get_category_name
 from app.schemas.booking import (
     BookingCreateRequest,
     BookingActionResponse,
     CustomerBookingListResponse,
     VendorAvailabilityResponse,
 )
-from app.utils.booking_helpers import get_slot, check_date_free, booking_to_dict
+from app.utils.booking_helpers import get_slot, check_date_free, booking_to_dict, is_stock_category
 from app.utils.notify import add_notification
 
 router = APIRouter(prefix="/bookings", tags=["Bookings (Customer)"])
@@ -49,10 +49,17 @@ def month_range(month: str | None):
 # ==========================================================
 # VENDOR CALENDAR FOR CUSTOMERS  (detail page: red = booked)
 # Eg: /bookings/availability/5?month=2027-02   (no token needed)
+# Wedding Dress: send item_id also -> /bookings/availability/5?month=2027-02&item_id=3
+#   (only dates where that dress is fully booked are shown)
 # ==========================================================
 
 @router.get("/availability/{vendor_id}", status_code=200, response_model=VendorAvailabilityResponse)
-def get_vendor_availability(vendor_id: int, month: str | None = None, db: Session = Depends(get_db)):
+def get_vendor_availability(
+    vendor_id: int,
+    month: str | None = None,
+    item_id: int | None = None,
+    db: Session = Depends(get_db)
+):
 
     vendor = db.query(User).filter(
         User.id == vendor_id,
@@ -72,8 +79,29 @@ def get_vendor_availability(vendor_id: int, month: str | None = None, db: Sessio
         Booking.event_date < end,
         Booking.status.in_([ACCEPTED, COMPLETED])
     ).all()
-    for booking in bookings:
-        unavailable.append({"date": booking.event_date, "slot": booking.event_time or FULL_DAY, "type": "booked"})
+    category_id = get_category_id(vendor.service_category)
+
+    if is_stock_category(category_id):
+        # Dress shop: a date is full only when that dress's stock is fully booked
+        stock = 1
+        model = CATEGORY_ITEM_MODELS[vendor.service_category]
+        item = None
+        if item_id:
+            item = db.query(model).filter(model.id == item_id, model.vendor_id == vendor_id).first()
+        if item and item.stock_count:
+            stock = item.stock_count
+
+        per_date = {}
+        for booking in bookings:
+            if item and booking.item_id == item.id:
+                per_date[booking.event_date] = per_date.get(booking.event_date, 0) + 1
+
+        for booked_date, count in per_date.items():
+            if count >= stock:
+                unavailable.append({"date": booked_date, "slot": FULL_DAY, "type": "booked"})
+    else:
+        for booking in bookings:
+            unavailable.append({"date": booking.event_date, "slot": booking.event_time or FULL_DAY, "type": "booked"})
 
     blocked = db.query(VendorBlockedDate).filter(
         VendorBlockedDate.vendor_id == vendor_id,
@@ -125,14 +153,19 @@ def create_booking(
     if not slot:
         raise HTTPException(status_code=400, detail="Event time must be Full Day, Morning or Evening")
 
-    error = check_date_free(vendor.id, request.event_date, slot, db)
+    error = check_date_free(
+        vendor.id, request.event_date, slot, db,
+        category_id=request.category_id,
+        item_id=item.id,
+        stock=getattr(item, "stock_count", None)
+    )
     if error:
         raise HTTPException(status_code=409, detail=error)
 
     # Same customer, same package, same date & slot -> already requested
     duplicate = db.query(Booking).filter(
         Booking.customer_id == current_user.id,
-        Booking.category == category,
+        Booking.category_id == request.category_id,
         Booking.item_id == item.id,
         Booking.event_date == request.event_date,
         Booking.event_time == slot,
@@ -144,7 +177,7 @@ def create_booking(
     booking = Booking(
         customer_id=current_user.id,
         vendor_id=vendor.id,
-        category=category,
+        category_id=request.category_id,
         item_id=item.id,
         service_name=item.title,
         customer_name=current_user.name,

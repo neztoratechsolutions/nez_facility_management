@@ -38,6 +38,9 @@ CATEGORY_LIST = [
 # "Event Hall" -> 1
 CATEGORY_IDS = {name: category_id for category_id, name in CATEGORY_LIST}
 
+# 1 -> "Event Hall"
+CATEGORY_NAMES = {category_id: name for category_id, name in CATEGORY_LIST}
+
 
 def seed_categories(db: Session):
     """Insert missing categories (runs on server start)."""
@@ -51,6 +54,11 @@ def seed_categories(db: Session):
 def get_category_id(name: str | None):
     # "Event Hall" -> 1  (None if not found)
     return CATEGORY_IDS.get(name)
+
+
+def category_name_by_id(category_id: int | None):
+    # 1 -> "Event Hall"  (None if not found, no db query)
+    return CATEGORY_NAMES.get(category_id)
 
 
 def get_category_name(category_id: int, db: Session) -> str:

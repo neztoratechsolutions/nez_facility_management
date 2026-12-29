@@ -6,7 +6,17 @@ from sqlalchemy.orm import Session
 from app.models.booking import Booking, ACCEPTED, COMPLETED, FULL_DAY, BOOKING_SLOTS
 from app.models.availability import VendorBlockedDate
 from app.models.review import Review
-from app.utils.categories import get_category_id
+from app.utils.categories import category_name_by_id
+
+
+# These categories are booked per item, not the whole vendor.
+# Wedding Dress: one dress can be booked up to its stock_count on a day.
+# Tourism: each tour package can be booked once per date (other packages stay open).
+STOCK_CATEGORIES = ["Wedding Dress", "Tourism"]
+
+
+def is_stock_category(category_id: int | None) -> bool:
+    return category_name_by_id(category_id) in STOCK_CATEGORIES
 
 
 def get_slot(value: str | None) -> str | None:
@@ -26,8 +36,11 @@ def slots_conflict(slot_a: str, slot_b: str) -> bool:
 
 
 def check_date_free(vendor_id: int, event_date: date, slot: str, db: Session,
-                    ignore_booking_id: int | None = None) -> str | None:
-    """Returns an error message if the vendor is not free on that date/slot, else None."""
+                    ignore_booking_id: int | None = None,
+                    category_id: int | None = None, item_id: int | None = None,
+                    stock: int | None = None) -> str | None:
+    """Returns an error message if the vendor is not free on that date/slot, else None.
+    For STOCK_CATEGORIES pass category_id, item_id and stock (item's stock_count)."""
 
     blocked = db.query(VendorBlockedDate).filter(
         VendorBlockedDate.vendor_id == vendor_id,
@@ -45,6 +58,21 @@ def check_date_free(vendor_id: int, event_date: date, slot: str, db: Session,
     if ignore_booking_id:
         query = query.filter(Booking.id != ignore_booking_id)
 
+    # Dress shop: only this item, allowed up to its stock
+    if is_stock_category(category_id) and item_id:
+        if stock is not None and stock <= 0:
+            return "This item is out of stock"
+
+        limit = stock if stock else 1
+        booked = query.filter(
+            Booking.category_id == category_id,
+            Booking.item_id == item_id
+        ).count()
+
+        if booked >= limit:
+            return "This item is fully booked on this date"
+        return None
+
     for booking in query.all():
         if slots_conflict(booking.event_time or FULL_DAY, slot):
             return "This date is already booked"
@@ -59,8 +87,8 @@ def booking_to_dict(booking: Booking) -> dict:
         "customer_name": booking.customer_name,
         "customer_phone": booking.customer_phone,
         "vendor_id": booking.vendor_id,
-        "category_id": get_category_id(booking.category),
-        "category": booking.category,
+        "category_id": booking.category_id,
+        "category": category_name_by_id(booking.category_id),
         "item_id": booking.item_id,
         "service_name": booking.service_name,
         "event_date": booking.event_date,

@@ -349,7 +349,7 @@ def delete_item(
     item = get_my_item(model, item_id, current_user, db)
 
     db.query(Cart).filter(
-        Cart.category == current_user.service_category,
+        Cart.category_id == get_category_id(current_user.service_category),
         Cart.item_id == item.id
     ).delete()
 

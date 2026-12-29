@@ -228,7 +228,17 @@ def update_booking_status(
         raise HTTPException(status_code=400, detail="You can mark as completed only on or after the event date")
 
     if new_status == ACCEPTED:
-        error = check_date_free(current_user.id, booking.event_date, booking.event_time or FULL_DAY, db, booking.id)
+        # Dress shop: check that item's stock (other categories: whole vendor)
+        stock = None
+        model = CATEGORY_ITEM_MODELS.get(current_user.service_category)
+        if model:
+            item = db.query(model).filter(model.id == booking.item_id).first()
+            stock = getattr(item, "stock_count", None) if item else None
+
+        error = check_date_free(
+            current_user.id, booking.event_date, booking.event_time or FULL_DAY, db, booking.id,
+            category_id=booking.category_id, item_id=booking.item_id, stock=stock
+        )
         if error:
             raise HTTPException(status_code=409, detail=f"{error}. Cancel or reschedule the other booking first.")
 

@@ -6,7 +6,7 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.models.cart import Cart
 from app.models.vendor_items import CATEGORY_ITEM_MODELS
-from app.utils.categories import get_category_id, get_category_name
+from app.utils.categories import get_category_name, category_name_by_id
 from app.schemas.cart import CartListResponse, CartActionResponse
 
 router = APIRouter(prefix="/cart", tags=["Cart (Customer)"])
@@ -34,12 +34,12 @@ def get_my_cart(
 
     # Load items category wise (one query per category)
     items_map = {}
-    for category in {row.category for row in rows}:
-        model = CATEGORY_ITEM_MODELS.get(category)
-        ids = [row.item_id for row in rows if row.category == category]
+    for category_id in {row.category_id for row in rows}:
+        model = CATEGORY_ITEM_MODELS.get(category_name_by_id(category_id))
+        ids = [row.item_id for row in rows if row.category_id == category_id]
         if model and ids:
             for item in db.query(model).filter(model.id.in_(ids)).all():
-                items_map[(category, item.id)] = item
+                items_map[(category_id, item.id)] = item
 
     vendor_ids = {row.vendor_id for row in rows}
     vendors = {}
@@ -54,12 +54,13 @@ def get_my_cart(
     items = []
     total = 0
     for row in rows:
-        item = items_map.get((row.category, row.item_id))
+        item = items_map.get((row.category_id, row.item_id))
+        category = category_name_by_id(row.category_id)
         vendor = vendors.get(row.vendor_id)
         if not item or not vendor:
             continue
 
-        if text and text not in f"{item.title} {vendor.business_name} {row.category}".lower():
+        if text and text not in f"{item.title} {vendor.business_name} {category}".lower():
             continue
 
         # Items the vendor switched off are shown but not counted in the total
@@ -68,8 +69,8 @@ def get_my_cart(
 
         items.append({
             "cart_id": row.id,
-            "category_id": get_category_id(row.category),
-            "category": row.category,
+            "category_id": row.category_id,
+            "category": category,
             "item_id": item.id,
             "title": item.title,
             "price": item.price,
@@ -125,13 +126,13 @@ def add_to_cart(
 
     exists = db.query(Cart).filter(
         Cart.user_id == current_user.id,
-        Cart.category == category,
+        Cart.category_id == category_id,
         Cart.item_id == item_id
     ).first()
     if exists:
         raise HTTPException(status_code=409, detail="Already in your cart")
 
-    row = Cart(user_id=current_user.id, vendor_id=item.vendor_id, category=category, item_id=item_id)
+    row = Cart(user_id=current_user.id, vendor_id=item.vendor_id, category_id=category_id, item_id=item_id)
     db.add(row)
     db.commit()
     db.refresh(row)

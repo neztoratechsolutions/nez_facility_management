@@ -29,8 +29,8 @@ class Booking(Base):
     customer_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
     vendor_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
 
-    # Which package was booked (category + id in that category's items table)
-    category = Column(String(100), nullable=False)
+    # Which package was booked (category_id + id in that category's items table)
+    category_id = Column(Integer, ForeignKey("categories.id"), nullable=False)   # Eg: 1 (Event Hall)
     item_id = Column(Integer, nullable=False)
     service_name = Column(String(200), nullable=False)       # item title at booking time
 
