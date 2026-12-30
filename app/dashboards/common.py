@@ -62,3 +62,19 @@ def starting_price(items: list, field: str | None = None, value: str | None = No
 def top_item(items: list):
     # Most expensive item (main package)
     return max(items, key=lambda i: i.price) if items else None
+
+
+def price_with_unit(item) -> str:
+    # price 420, price_unit "per plate" -> "₹420 / Plate"
+    unit = (item.price_unit or "").replace("per ", "").strip().title()
+    return f"{format_rupees(item.price)} / {unit}" if unit else format_rupees(item.price)
+
+
+def price_range(items: list) -> str:
+    # "₹7,500 – ₹18,000" (or one price)
+    prices = [i.price for i in items]
+    if not prices:
+        return "Not added"
+    if min(prices) == max(prices):
+        return format_rupees(prices[0])
+    return f"{format_rupees(min(prices))} – {format_rupees(max(prices))}"

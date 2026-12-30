@@ -15,6 +15,11 @@ from app.utils.categories import category_name_by_id
 STOCK_CATEGORIES = ["Wedding Dress", "Tourism"]
 
 
+# These categories are priced per guest (per plate).
+# Booking amount = price x guests, guests must be within min / max guests.
+PER_GUEST_CATEGORIES = ["Catering"]
+
+
 def is_stock_category(category_id: int | None) -> bool:
     return category_name_by_id(category_id) in STOCK_CATEGORIES
 

@@ -19,7 +19,9 @@ from app.schemas.booking import (
     CustomerBookingListResponse,
     VendorAvailabilityResponse,
 )
-from app.utils.booking_helpers import get_slot, check_date_free, booking_to_dict, is_stock_category
+from app.utils.booking_helpers import (
+    get_slot, check_date_free, booking_to_dict, is_stock_category, PER_GUEST_CATEGORIES
+)
 from app.utils.notify import add_notification
 
 router = APIRouter(prefix="/bookings", tags=["Bookings (Customer)"])
@@ -162,6 +164,20 @@ def create_booking(
     if error:
         raise HTTPException(status_code=409, detail=error)
 
+    # Catering: per plate price -> amount = price x guests
+    amount = item.price
+    if category in PER_GUEST_CATEGORIES:
+        if not request.guests:
+            raise HTTPException(status_code=400, detail="Please enter the number of guests")
+
+        if item.min_guests and request.guests < item.min_guests:
+            raise HTTPException(status_code=400, detail=f"Minimum {item.min_guests} guests for this package")
+
+        if item.max_guests and request.guests > item.max_guests:
+            raise HTTPException(status_code=400, detail=f"Maximum {item.max_guests} guests for this package")
+
+        amount = item.price * request.guests
+
     # Same customer, same package, same date & slot -> already requested
     duplicate = db.query(Booking).filter(
         Booking.customer_id == current_user.id,
@@ -187,7 +203,7 @@ def create_booking(
         event_location=(request.event_location or "").strip() or vendor.business_address,
         guests=request.guests,
         notes=(request.notes or "").strip() or None,
-        amount=item.price,
+        amount=amount,
         status=NEW_REQUEST
     )
     db.add(booking)
