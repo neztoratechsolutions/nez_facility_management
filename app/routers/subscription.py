@@ -15,7 +15,6 @@ from app.schemas.subscription import (
     SubscriptionPlanResponse
 )
 
-
 from app.dependencies import get_current_user
 
 

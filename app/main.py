@@ -18,6 +18,12 @@ from app.routers import bookings, reviews, notifications, vendor_dashboard, pack
 from app.routers import superadmin
 from app.routers import subscription as subscription_router
 from app.routers import commissions as commission_router
+from app.routers import vendor_images
+from app.routers import vendor_dashboard
+from app.routers import service_reports
+from app.routers import subscription_report
+from app.routers import customer_detail
+
 Base.metadata.create_all(bind=engine)
 
 # Add the 22 categories to the categories table (only missing ones)
@@ -66,6 +72,9 @@ app.include_router(profile.router)
 app.include_router(vendor.router)
 app.include_router(packages.router)
 app.include_router(services.router)
+app.include_router(service_reports.router)
+app.include_router(subscription_report.router)
+app.include_router(customer_detail.router)
 app.include_router(wishlist_router.router)
 app.include_router(cart_router.router)
 app.include_router(vendor_items.router)
